@@ -78,6 +78,13 @@ diagnostics** to compare the URL classification with the SDK result.
 It only shows the context, classification and length, without parameter
 values, participant IDs, or financial inputs. Discord does not document
 which absent-value representation every App Launcher client sends.
+Discord does not document a default custom_id for managed Launch. For an
+unsupported embedded launch, click **Show exact custom_id** in **Launch
+diagnostics** to inspect the value locally. It stays hidden until revealed
+and is not sent anywhere. When testing, close the Activity, open it from
+the App Launcher, and use the reveal button. Repeat the launch to check
+that the value is stable before treating it as a Launcher alias.
+
 
 The official ShareLink SDK schema limits custom_id to 64 characters. The
 Activity-link guide does not publish a separate limit or character

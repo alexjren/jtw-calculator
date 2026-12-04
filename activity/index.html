@@ -75,7 +75,12 @@
   <main>
     <h1>JTW Trade Calculator</h1>
     <p class="note" id="activity-status" role="status">Browser preview ? Launch from Discord to test the SDK connection.</p>
-    <details class="note"><summary>Launch diagnostics</summary><p id="launch-diagnostics"></p></details>
+    <details class="note">
+      <summary>Launch diagnostics</summary>
+      <p id="launch-diagnostics"></p>
+      <button type="button" id="show-launch-id" hidden aria-controls="launch-id-value" aria-expanded="false">Show exact custom_id</button>
+      <p id="launch-id-value" hidden></p>
+    </details>
     <p class="note" id="live-source" hidden>Link-supplied trading parameters. Verify them against the original JTW signal.</p>
     <p class="notice" id="signal-error" role="alert" hidden></p>
     <p class="notice" id="test-warning" role="status" hidden>TEST notification. These parameters are for testing.</p>
@@ -163,6 +168,20 @@
 
     const mnqCentsPerTick = 50n;
     const nqEquivalents = 10n;
+
+    // Temporary on-screen inspection for undocumented Launcher metadata.
+    if (embedded && launchKind === "unsupported") {
+      const reveal = $("show-launch-id");
+      const value = $("launch-id-value");
+      reveal.hidden = false;
+      reveal.addEventListener("click", () => {
+        const show = value.hidden;
+        value.hidden = !show;
+        value.textContent = show ? JSON.stringify(customId) : "";
+        reveal.textContent = show ? "Hide exact custom_id" : "Show exact custom_id";
+        reveal.setAttribute("aria-expanded", String(show));
+      });
+    }
 
     function signalParameters(search) {
       const query = new URLSearchParams(search);
