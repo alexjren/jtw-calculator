@@ -16,6 +16,10 @@ async function connectToDiscord() {
     });
     await Promise.race([sdk.ready(), timeout]);
     status.textContent = "Connected to Discord";
+    const diagnostic = document.getElementById("launch-diagnostics");
+    const count = sdk.customId === null ? "absent" : sdk.customId === "" ? "empty" :
+      sdk.customId.length + " characters";
+    diagnostic.textContent += " SDK customId: " + count + ".";
   } catch {
     status.textContent = "Discord connection unavailable. The calculator still runs locally.";
   } finally {

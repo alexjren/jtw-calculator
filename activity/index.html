@@ -75,6 +75,8 @@
   <main>
     <h1>JTW Trade Calculator</h1>
     <p class="note" id="activity-status" role="status">Browser preview ? Launch from Discord to test the SDK connection.</p>
+    <details class="note"><summary>Launch diagnostics</summary><p id="launch-diagnostics"></p></details>
+    <p class="note" id="live-source" hidden>Link-supplied trading parameters. Verify them against the original JTW signal.</p>
     <p class="notice" id="signal-error" role="alert" hidden></p>
     <p class="notice" id="test-warning" role="status" hidden>TEST notification. These parameters are for testing.</p>
     <p class="notice" id="past-warning" role="status" hidden>The trading date has passed in Eastern Time.</p>
@@ -143,15 +145,22 @@
     const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
     const number = new Intl.NumberFormat("en-US");
     const points = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const storageKey = "jtw-activity-financial-inputs";
+    const storageKey = "jtw-activity-browser-preview-v2";
+    const embedded = window.parent !== window || location.hostname.endsWith(".discordsays.com");
     const signalKeys = ["date", "mnq", "nq", "atr", "stop", "target", "risk", "entry", "exit", "test"];
     const testSignal = new URLSearchParams({
       date: "2026-12-04", mnq: "MNQZ6", nq: "NQZ6", atr: "878.51", stop: "88",
       target: "880", risk: "1", entry: "09:35", exit: "15:30", test: "true",
     });
     const launchQuery = new URLSearchParams(location.search);
-    const useTestSignal = !signalKeys.some(key => launchQuery.has(key)) &&
-      (!launchQuery.has("custom_id") || launchQuery.get("custom_id") === "jtw-test");
+    const identifiers = launchQuery.getAll("custom_id");
+    const customId = identifiers[0] ?? "";
+    const launchKind = identifiers.length > 1 ? "duplicate" : !identifiers.length ? "absent" :
+      customId === "" ? "empty" : customId === "jtw-test" ? "TEST alias" :
+      customId.startsWith("jtw1.") ? "encoded" : "unsupported";
+    display("launch-diagnostics", "Frame: " + (embedded ? "embedded" : "browser") +
+      " ? custom_id: " + launchKind + (customId ? " (" + customId.length + " characters)" : "") + ".");
+
     const mnqCentsPerTick = 50n;
     const nqEquivalents = 10n;
 
@@ -180,12 +189,48 @@
       return p;
     }
 
-    function easternDate() {
-      const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
-      }).formatToParts(new Date());
+    function decodeDataset(id) {
+      if (id.length > 64) return null;
+      const fields = id.split(".");
+      if (fields.length !== 11 || fields[0] !== "jtw1") return null;
+      const [, mode, day, mnq, nq, atr, stop, target, risk, entry, exit] = fields;
+      if (!/^[tp]$/.test(mode) || !/^\d{8}$/.test(day)) return null;
+      const integers = [atr, stop, target, risk, entry, exit];
+      if (integers.some(value => !/^(?:0|[1-9a-z][0-9a-z]{0,6})$/.test(value))) return null;
+      const [atrCents, stopTicks, targetTicks, riskBasisPoints, entryMinutes, exitMinutes] =
+        integers.map(value => Number.parseInt(value, 36));
+      if (targetTicks !== stopTicks * 10 ||
+          stopTicks < Math.ceil((2 * atrCents - 1) / 500) ||
+          stopTicks > Math.ceil((2 * atrCents + 1) / 500) ||
+          entryMinutes > 1439 || exitMinutes > 1439) return null;
+      const clock = minutes => [Math.floor(minutes / 60), minutes % 60]
+        .map(value => String(value).padStart(2, "0")).join(":");
+      return new URLSearchParams({
+        date: day.slice(0, 4) + "-" + day.slice(4, 6) + "-" + day.slice(6),
+        mnq: "MNQ" + mnq, nq: "NQ" + nq, atr: String(atrCents / 100),
+        stop: String(stopTicks / 4), target: String(targetTicks / 4),
+        risk: String(riskBasisPoints / 100), entry: clock(entryMinutes), exit: clock(exitMinutes),
+        test: String(mode === "t"),
+      });
+    }
+
+    const easternClock = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    });
+    function easternNow() {
+      const parts = easternClock.formatToParts(new Date());
       const find = type => parts.find(part => part.type === type).value;
-      return [find("year"), find("month"), find("day")].join("-");
+      return {
+        date: [find("year"), find("month"), find("day")].join("-"),
+        time: [find("hour"), find("minute")].join(":"),
+      };
+    }
+
+    function liveSessionOpen(p) {
+      if (p.test === "true") return true;
+      const current = easternNow();
+      return p.date === current.date && current.time < p.entry;
     }
 
     function timeLabel(value) {
@@ -209,6 +254,7 @@
     }
 
     function restoreInputs() {
+      if (embedded) return;
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey));
         for (const id of ["equity", "withdrawals"]) {
@@ -220,6 +266,7 @@
     }
 
     function saveInputs(event) {
+      if (embedded) return;
       const input = event.target;
       if (cents(input.value) === null && input.value !== "") return;
       try {
@@ -244,6 +291,10 @@
       }
       for (const id of ["available", "budget", "equivalents", "nq-count", "mnq-count", "actual-risk", "actual-percent", "profit"]) {
         display(id, "—");
+      }
+      if (!liveSessionOpen(p)) {
+        sizingStatus("Live sizing is available only on the trading date before the entry time (ET).");
+        return;
       }
       if (equity === null || withdrawals === null) {
         sizingStatus(!$("equity").value.trim() ? "Enter your trading account equity." :
@@ -273,24 +324,39 @@
       sizingStatus(equivalent ? "" : "Skip the trade. Your risk budget cannot support one MNQ contract.");
     }
 
-    const unsupportedContext = launchQuery.has("custom_id") && launchQuery.get("custom_id") !== "jtw-test";
-    const signal = unsupportedContext ? null : signalParameters(useTestSignal ? testSignal : location.search);
-    restoreInputs();
-    $("clear").addEventListener("click", () => {
+    const hasRawSignal = signalKeys.some(key => launchQuery.has(key));
+    const useTestSignal = !hasRawSignal && ["absent", "empty", "TEST alias"].includes(launchKind);
+    const dataset = useTestSignal ? testSignal : launchKind === "encoded" && !hasRawSignal ?
+      decodeDataset(customId) : ["absent", "empty"].includes(launchKind) ? launchQuery : null;
+    const signal = dataset === null ? null : signalParameters(dataset);
+
+    function clearInputs() {
       $("equity").value = "";
       $("withdrawals").value = "0";
+      if (signal) renderPosition(signal);
+    }
+
+    if (embedded) {
+      display("clear", "Clear financial inputs");
+      display("storage", "Financial inputs stay in this Activity window and are not saved.");
+      window.addEventListener("pagehide", clearInputs);
+    } else {
+      restoreInputs();
+    }
+
+    $("clear").addEventListener("click", () => {
+      clearInputs();
+      if (embedded) return;
       try {
         localStorage.removeItem(storageKey);
         display("storage", "Saved financial inputs cleared.");
       } catch {
         storageError();
       }
-      if (signal) renderPosition(signal);
     });
+
     if (!signal) {
-      display("signal-error", unsupportedContext ?
-        "This Activity link does not have a supported dataset. Use the App Launcher to open the TEST calculator." :
-        "Trading parameters are missing or invalid.");
+      display("signal-error", "Trading parameters are missing or invalid. Open a valid JTW Activity link or use the App Launcher for TEST data.");
       $("signal-error").hidden = false;
     } else {
       for (const id of ["date", "mnq", "nq"]) display(id, signal[id]);
@@ -304,15 +370,24 @@
       display("exit", timeLabel(signal.exit));
       $("test-warning").hidden = signal.test !== "true";
       if (useTestSignal) display("test-warning", "TEST dataset ? December 4, 2026 example. These are not today's trading parameters.");
-      $("past-warning").hidden = signal.date >= easternDate();
+      $("live-source").hidden = signal.test === "true";
       for (const id of ["equity", "withdrawals"]) {
-        $(id).disabled = false;
         $(id).addEventListener("input", event => {
           saveInputs(event);
           renderPosition(signal);
         });
       }
-      renderPosition(signal);
+      function refreshAvailability() {
+        $("past-warning").hidden = signal.date >= easternNow().date;
+        for (const id of ["equity", "withdrawals"]) $(id).disabled = !liveSessionOpen(signal);
+        renderPosition(signal);
+      }
+      refreshAvailability();
+      if (signal.test !== "true") {
+        window.addEventListener("focus", refreshAvailability);
+        document.addEventListener("visibilitychange", refreshAvailability);
+        setInterval(refreshAvailability, 1000);
+      }
     }
   </script>
   <script type="module" src="./activity.mjs"></script>
