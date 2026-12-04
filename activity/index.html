@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>JTW Trade Calculator Activity</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #eef3f6;
+      --surface: #fff;
+      --text: #162632;
+      --muted: #4c606e;
+      --line: #cbd7dd;
+      --accent: #0a6460;
+      --highlight: #e4f4f0;
+      --notice: #fff1d6;
+      --notice-text: #703d03;
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101a22;
+        --surface: #172630;
+        --text: #e6f0f4;
+        --muted: #acc0c9;
+        --line: #38505c;
+        --accent: #84dec9;
+        --highlight: #1c3839;
+        --notice: #3d2d19;
+        --notice-text: #ffdc9d;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    main { max-width: 68rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1 { margin: 0 0 1.25rem; font-size: clamp(1.9rem, 5vw, 3rem); letter-spacing: -.045em; }
+    h2 { margin: 0 0 .85rem; font-size: 1.06rem; }
+    section { min-width: 0; padding: clamp(1rem, 2.8vw, 1.6rem); border: 1px solid var(--line);
+      border-radius: .9rem; background: var(--surface); }
+    .layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .full { grid-column: 1 / -1; }
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+      gap: .75rem 1.15rem; margin: 0; }
+    dt, .secondary, .note { color: var(--muted); font-size: .89rem; }
+    dd { margin: .2rem 0 0; font-variant-numeric: tabular-nums; font-weight: 650; }
+    dd, strong { overflow-wrap: anywhere; }
+    .prominent { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero-value { padding: .7rem .8rem; background: var(--highlight); border-radius: .55rem; }
+    .hero-value strong { color: var(--accent); font-size: clamp(1.5rem, 5vw, 2.3rem); line-height: 1.15; }
+    .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    label { display: block; font-weight: 600; font-size: .89rem; }
+    input, button { color: var(--text); background: var(--surface); border: 1px solid var(--line);
+      border-radius: .45rem; padding: .65rem; font: inherit; }
+    input { display: block; width: 100%; margin: .25rem 0 .8rem; }
+    button { cursor: pointer; margin-top: 1rem; }
+    input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    [aria-invalid="true"] { border-color: var(--notice-text); }
+    .note { margin: .85rem 0 0; }
+    .notice { padding: .65rem .85rem; border-radius: .5rem; background: var(--notice);
+      color: var(--notice-text); margin: 0 0 1rem; }
+    .status { margin-bottom: 0; margin-top: .85rem; }
+    .results { margin-top: .95rem; }
+    @media (max-width: 43rem) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 24rem) {
+      .fields { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>JTW Trade Calculator</h1>
+    <p class="note" id="activity-status" role="status">Browser preview ? Launch from Discord to test the SDK connection.</p>
+    <p class="notice" id="signal-error" role="alert" hidden></p>
+    <p class="notice" id="test-warning" role="status" hidden>TEST notification. These parameters are for testing.</p>
+    <p class="notice" id="past-warning" role="status" hidden>The trading date has passed in Eastern Time.</p>
+    <div class="layout">
+      <section class="full" aria-labelledby="daily-title">
+        <h2 id="daily-title">Daily trading parameters</h2>
+        <dl>
+          <div><dt>Trading date</dt><dd id="date">—</dd></div>
+          <div><dt>MNQ contract</dt><dd id="mnq">—</dd></div>
+          <div><dt>NQ contract</dt><dd id="nq">—</dd></div>
+          <div><dt>14-day ATR</dt><dd id="atr">—</dd></div>
+          <div><dt>Position risk</dt><dd id="risk">—</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="bracket-title">
+        <h2 id="bracket-title">ATM bracket parameters</h2>
+        <dl class="prominent">
+          <div class="hero-value"><dt>Stop loss</dt><dd><strong id="stop-ticks">—</strong> ticks</dd><dd class="secondary" id="stop-points">—</dd></div>
+          <div class="hero-value"><dt>Profit target</dt><dd><strong id="target-ticks">—</strong> ticks</dd><dd class="secondary" id="target-points">—</dd></div>
+        </dl>
+        <p class="note">Enter the tick distances in NinjaTrader ATM. The OCO bracket is relative to your actual fill.</p>
+      </section>
+      <section aria-labelledby="schedule-title">
+        <h2 id="schedule-title">Trading schedule</h2>
+        <dl>
+          <div><dt>Entry time</dt><dd id="entry">—</dd></div>
+          <div><dt>Mandatory exit</dt><dd id="exit">—</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="sizing-title">
+        <h2 id="sizing-title">Position sizing</h2>
+        <div class="fields">
+          <label>Trading account equity ($)<input id="equity" type="text" inputmode="decimal" autocomplete="off" maxlength="22" disabled></label>
+          <label>Pending withdrawals ($)<input id="withdrawals" type="text" inputmode="decimal" autocomplete="off" maxlength="22" value="0" disabled></label>
+        </div>
+        <dl>
+          <div><dt>Available equity</dt><dd id="available">—</dd></div>
+          <div><dt>Risk budget</dt><dd id="budget">—</dd></div>
+          <div><dt>Maximum MNQ equivalents</dt><dd id="equivalents">—</dd></div>
+        </dl>
+        <button type="button" id="clear">Clear saved financial inputs</button>
+        <p class="note" id="storage" role="status">Financial inputs are saved in this browser.</p>
+      </section>
+      <section aria-labelledby="recommendation-title">
+        <h2 id="recommendation-title">Recommended position</h2>
+        <div aria-live="polite" aria-atomic="true">
+          <dl class="prominent">
+            <div class="hero-value"><dt>NQ contracts</dt><dd><strong id="nq-count">—</strong></dd></div>
+            <div class="hero-value"><dt>MNQ contracts</dt><dd><strong id="mnq-count">—</strong></dd></div>
+          </dl>
+          <dl class="results">
+            <div><dt>Actual dollar risk</dt><dd id="actual-risk">—</dd></div>
+            <div><dt>Actual risk percentage</dt><dd id="actual-percent">—</dd></div>
+            <div><dt>Potential gross profit</dt><dd id="profit">—</dd></div>
+          </dl>
+          <p class="notice status" id="sizing-status" hidden></p>
+        </div>
+        <p class="note">Risk and profit exclude commissions and slippage. Verify margin requirements with your broker.</p>
+      </section>
+    </div>
+  </main>
+  <script>
+    "use strict";
+    const $ = id => document.getElementById(id);
+    const display = (id, value) => { $(id).textContent = value; };
+    const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+    const number = new Intl.NumberFormat("en-US");
+    const points = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const storageKey = "jtw-activity-financial-inputs";
+    const signalKeys = ["date", "mnq", "nq", "atr", "stop", "target", "risk", "entry", "exit", "test"];
+    const testSignal = new URLSearchParams({
+      date: "2026-12-04", mnq: "MNQZ6", nq: "NQZ6", atr: "878.51", stop: "88",
+      target: "880", risk: "1", entry: "09:35", exit: "15:30", test: "true",
+    });
+    const launchQuery = new URLSearchParams(location.search);
+    const useTestSignal = !signalKeys.some(key => launchQuery.has(key)) &&
+      (!launchQuery.has("custom_id") || launchQuery.get("custom_id") === "jtw-test");
+    const mnqCentsPerTick = 50n;
+    const nqEquivalents = 10n;
+
+    function signalParameters(search) {
+      const query = new URLSearchParams(search);
+      const keys = signalKeys;
+      const p = Object.fromEntries(keys.map(key => [key, query.get(key)]));
+      const decimal = /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+      const positive = value => decimal.test(value) && Number.isFinite(Number(value)) && Number(value) > 0;
+      const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+      const date = new Date(p.date + "T00:00:00Z");
+      if (keys.some(key => query.getAll(key).length !== 1) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(p.date) || !Number.isFinite(date.getTime()) ||
+          date.toISOString().slice(0, 10) !== p.date ||
+          !/^MNQ[FGHJKMNQUVXZ]\d{1,4}$/.test(p.mnq) || !/^NQ[FGHJKMNQUVXZ]\d{1,4}$/.test(p.nq) ||
+          ![p.atr, p.stop, p.target, p.risk].every(positive) ||
+          !Number.isSafeInteger(Number(p.stop) * 4) || !Number.isSafeInteger(Number(p.target) * 4) ||
+          !/^\d{1,3}(?:\.\d{1,8})?$/.test(p.risk) || Number(p.risk) > 100 ||
+          !clock.test(p.entry) || !clock.test(p.exit) || p.entry >= p.exit ||
+          !["true", "false"].includes(p.test)) return null;
+      const [riskWhole, riskFraction = ""] = p.risk.split(".");
+      p.riskNumerator = BigInt(riskWhole + riskFraction);
+      p.riskDenominator = 100n * (10n ** BigInt(riskFraction.length));
+      p.stopTicks = BigInt(Number(p.stop) * 4);
+      p.targetTicks = BigInt(Number(p.target) * 4);
+      return p;
+    }
+
+    function easternDate() {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+      }).formatToParts(new Date());
+      const find = type => parts.find(part => part.type === type).value;
+      return [find("year"), find("month"), find("day")].join("-");
+    }
+
+    function timeLabel(value) {
+      const [hour, minute] = value.split(":");
+      return (Number(hour) % 12 || 12) + ":" + minute + (Number(hour) < 12 ? " AM ET" : " PM ET");
+    }
+
+    function cents(value) {
+      const text = value.trim();
+      const amount = /^(\d{1,13})(?:\.(\d{0,2}))?$/.exec(text) || /^()\.(\d{1,2})$/.exec(text);
+      return amount ? BigInt(amount[1] + (amount[2] || "").padEnd(2, "0")) : null;
+    }
+
+    function money(value) {
+      const whole = currency.format(value / 100n);
+      return whole.slice(0, -2) + String(value % 100n).padStart(2, "0");
+    }
+
+    function storageError() {
+      display("storage", "Browser storage is unavailable. You can still calculate your position.");
+    }
+
+    function restoreInputs() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        for (const id of ["equity", "withdrawals"]) {
+          if (typeof saved?.[id] === "string" && cents(saved[id]) !== null) $(id).value = saved[id];
+        }
+      } catch {
+        storageError();
+      }
+    }
+
+    function saveInputs(event) {
+      const input = event.target;
+      if (cents(input.value) === null && input.value !== "") return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey)) || {};
+        saved[input.id] = input.value;
+        localStorage.setItem(storageKey, JSON.stringify(saved));
+      } catch {
+        storageError();
+      }
+    }
+
+    function sizingStatus(message) {
+      display("sizing-status", message);
+      $("sizing-status").hidden = !message;
+    }
+
+    function renderPosition(p) {
+      const equity = cents($("equity").value);
+      const withdrawals = cents($("withdrawals").value);
+      for (const [id, amount] of [["equity", equity], ["withdrawals", withdrawals]]) {
+        $(id).setAttribute("aria-invalid", String(amount === null && $(id).value.trim() !== ""));
+      }
+      for (const id of ["available", "budget", "equivalents", "nq-count", "mnq-count", "actual-risk", "actual-percent", "profit"]) {
+        display(id, "—");
+      }
+      if (equity === null || withdrawals === null) {
+        sizingStatus(!$("equity").value.trim() ? "Enter your trading account equity." :
+          "Enter valid, nonnegative dollar amounts with at most two decimal places.");
+        return;
+      }
+      if (withdrawals > equity) {
+        $("withdrawals").setAttribute("aria-invalid", "true");
+        sizingStatus("Pending withdrawals exceed your account equity. Skip the trade.");
+        display("available", money(0n));
+        display("budget", money(0n));
+        return;
+      }
+      const available = equity - withdrawals;
+      const budgetNumerator = available * p.riskNumerator;
+      const riskPerMNQ = p.stopTicks * mnqCentsPerTick;
+      const equivalent = budgetNumerator / (p.riskDenominator * riskPerMNQ);
+      const actualRisk = equivalent * riskPerMNQ;
+      display("available", money(available));
+      display("budget", money((budgetNumerator + p.riskDenominator / 2n) / p.riskDenominator));
+      display("equivalents", number.format(equivalent));
+      display("nq-count", number.format(equivalent / nqEquivalents));
+      display("mnq-count", number.format(equivalent % nqEquivalents));
+      display("actual-risk", money(actualRisk));
+      display("actual-percent", (available ? (Number(actualRisk) / Number(available) * 100).toFixed(3) : "0.000") + "%");
+      display("profit", money(equivalent * p.targetTicks * mnqCentsPerTick));
+      sizingStatus(equivalent ? "" : "Skip the trade. Your risk budget cannot support one MNQ contract.");
+    }
+
+    const unsupportedContext = launchQuery.has("custom_id") && launchQuery.get("custom_id") !== "jtw-test";
+    const signal = unsupportedContext ? null : signalParameters(useTestSignal ? testSignal : location.search);
+    restoreInputs();
+    $("clear").addEventListener("click", () => {
+      $("equity").value = "";
+      $("withdrawals").value = "0";
+      try {
+        localStorage.removeItem(storageKey);
+        display("storage", "Saved financial inputs cleared.");
+      } catch {
+        storageError();
+      }
+      if (signal) renderPosition(signal);
+    });
+    if (!signal) {
+      display("signal-error", unsupportedContext ?
+        "This Activity link does not have a supported dataset. Use the App Launcher to open the TEST calculator." :
+        "Trading parameters are missing or invalid.");
+      $("signal-error").hidden = false;
+    } else {
+      for (const id of ["date", "mnq", "nq"]) display(id, signal[id]);
+      display("atr", points.format(Number(signal.atr)) + " points");
+      display("risk", signal.risk + "%");
+      display("stop-ticks", number.format(signal.stopTicks));
+      display("target-ticks", number.format(signal.targetTicks));
+      display("stop-points", points.format(Number(signal.stop)) + " points");
+      display("target-points", points.format(Number(signal.target)) + " points");
+      display("entry", timeLabel(signal.entry));
+      display("exit", timeLabel(signal.exit));
+      $("test-warning").hidden = signal.test !== "true";
+      if (useTestSignal) display("test-warning", "TEST dataset ? December 4, 2026 example. These are not today's trading parameters.");
+      $("past-warning").hidden = signal.date >= easternDate();
+      for (const id of ["equity", "withdrawals"]) {
+        $(id).disabled = false;
+        $(id).addEventListener("input", event => {
+          saveInputs(event);
+          renderPosition(signal);
+        });
+      }
+      renderPosition(signal);
+    }
+  </script>
+  <script type="module" src="./activity.mjs"></script>
+</body>
+</html>
