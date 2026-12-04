@@ -101,8 +101,8 @@ production), YYYYMMDD, MNQ and NQ ticker suffixes, ATR hundredths, stop and
 target tick counts, risk basis points, and entry and exit minutes after
 Eastern midnight. Numeric fields after the contract suffixes use canonical
 lowercase base 36. The sample is 42 characters. Tests may use historical
-dates. Production links disable sizing outside their trading date or at
-and after their entry time. The format validates data and bracket
+dates. Production links disable sizing outside their trading date. At and after
+the scheduled entry time, the Activity displays a warning and sizing remains available. The format validates data and bracket
 consistency. It does not authenticate the sender. Verify live values against
 the original signal. Do not put personal or private information in a link.
 

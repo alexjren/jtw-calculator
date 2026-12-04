@@ -85,6 +85,7 @@
     <p class="notice" id="signal-error" role="alert" hidden></p>
     <p class="notice" id="test-warning" role="status" hidden>TEST notification. These parameters are for testing.</p>
     <p class="notice" id="past-warning" role="status" hidden>The trading date has passed in Eastern Time.</p>
+    <p class="notice" id="entry-warning" role="status" hidden>The scheduled JTW entry time has passed.</p>
     <div class="layout">
       <section class="full" aria-labelledby="daily-title">
         <h2 id="daily-title">Daily trading parameters</h2>
@@ -247,10 +248,8 @@
       };
     }
 
-    function liveSessionOpen(p) {
-      if (p.test === "true") return true;
-      const current = easternNow();
-      return p.date === current.date && current.time < p.entry;
+    function sizingAvailable(p) {
+      return p.test === "true" || p.date === easternNow().date;
     }
 
     function timeLabel(value) {
@@ -312,8 +311,8 @@
       for (const id of ["available", "budget", "equivalents", "nq-count", "mnq-count", "actual-risk", "actual-percent", "profit"]) {
         display(id, "—");
       }
-      if (!liveSessionOpen(p)) {
-        sizingStatus("Live sizing is available only on the trading date before the entry time (ET).");
+      if (!sizingAvailable(p)) {
+        sizingStatus("Live sizing is available only on the trading date (ET).");
         return;
       }
       if (equity === null || withdrawals === null) {
@@ -398,16 +397,16 @@
         });
       }
       function refreshAvailability() {
-        $("past-warning").hidden = signal.date >= easternNow().date;
-        for (const id of ["equity", "withdrawals"]) $(id).disabled = !liveSessionOpen(signal);
+        const current = easternNow();
+        $("past-warning").hidden = signal.date >= current.date;
+        $("entry-warning").hidden = signal.date !== current.date || current.time < signal.entry;
+        for (const id of ["equity", "withdrawals"]) $(id).disabled = !sizingAvailable(signal);
         renderPosition(signal);
       }
       refreshAvailability();
-      if (signal.test !== "true") {
-        window.addEventListener("focus", refreshAvailability);
-        document.addEventListener("visibilitychange", refreshAvailability);
-        setInterval(refreshAvailability, 1000);
-      }
+      window.addEventListener("focus", refreshAvailability);
+      document.addEventListener("visibilitychange", refreshAvailability);
+      setInterval(refreshAvailability, 1000);
     }
   </script>
   <script type="module" src="./activity.mjs"></script>
