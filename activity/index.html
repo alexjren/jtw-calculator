@@ -162,6 +162,7 @@
     const customId = identifiers[0] ?? "";
     const launchKind = identifiers.length > 1 ? "duplicate" : !identifiers.length ? "absent" :
       customId === "" ? "empty" : customId === "jtw-test" ? "TEST alias" :
+      embedded && customId === "undefined" ? "Launcher default" :
       customId.startsWith("jtw1.") ? "encoded" : "unsupported";
     display("launch-diagnostics", "Frame: " + (embedded ? "embedded" : "browser") +
       " ? custom_id: " + launchKind + (customId ? " (" + customId.length + " characters)" : "") + ".");
@@ -344,7 +345,7 @@
     }
 
     const hasRawSignal = signalKeys.some(key => launchQuery.has(key));
-    const useTestSignal = !hasRawSignal && ["absent", "empty", "TEST alias"].includes(launchKind);
+    const useTestSignal = !hasRawSignal && ["absent", "empty", "Launcher default", "TEST alias"].includes(launchKind);
     const dataset = useTestSignal ? testSignal : launchKind === "encoded" && !hasRawSignal ?
       decodeDataset(customId) : ["absent", "empty"].includes(launchKind) ? launchQuery : null;
     const signal = dataset === null ? null : signalParameters(dataset);
