@@ -52,11 +52,11 @@
     .hero-value strong { color: var(--accent); font-size: clamp(1.5rem, 5vw, 2.3rem); line-height: 1.15; }
     .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
     label { display: block; font-weight: 600; font-size: .89rem; }
-    input, button { color: var(--text); background: var(--surface); border: 1px solid var(--line);
+    input, select, button { color: var(--text); background: var(--surface); border: 1px solid var(--line);
       border-radius: .45rem; padding: .65rem; font: inherit; }
-    input { display: block; width: 100%; margin: .25rem 0 .8rem; }
+    input, select { display: block; width: 100%; margin: .25rem 0 .8rem; }
     button { cursor: pointer; margin-top: 1rem; }
-    input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     [aria-invalid="true"] { border-color: var(--notice-text); }
     .note { margin: .85rem 0 0; }
     .notice { padding: .65rem .85rem; border-radius: .5rem; background: var(--notice);
@@ -85,7 +85,7 @@
           <div><dt>MNQ contract</dt><dd id="mnq">—</dd></div>
           <div><dt>NQ contract</dt><dd id="nq">—</dd></div>
           <div><dt>14-day ATR</dt><dd id="atr">—</dd></div>
-          <div><dt>Position risk</dt><dd id="risk">—</dd></div>
+          <div><dt>Signal risk percentage</dt><dd id="risk">—</dd></div>
         </dl>
       </section>
       <section aria-labelledby="bracket-title">
@@ -106,6 +106,11 @@
       <section aria-labelledby="sizing-title">
         <h2 id="sizing-title">Position sizing</h2>
         <div class="fields">
+          <label>Size by<select id="risk-mode" disabled>
+            <option value="percent" id="percent-option">Signal risk percentage</option>
+            <option value="dollars">Max dollar risk</option>
+          </select></label>
+          <label>Max dollar risk ($)<input id="max-dollar-risk" type="text" inputmode="decimal" autocomplete="off" maxlength="22" disabled></label>
           <label>Trading account equity ($)<input id="equity" type="text" inputmode="decimal" autocomplete="off" maxlength="22" disabled></label>
           <label>Pending withdrawals ($)<input id="withdrawals" type="text" inputmode="decimal" autocomplete="off" maxlength="22" value="0" disabled></label>
         </div>
@@ -143,6 +148,7 @@
     const number = new Intl.NumberFormat("en-US");
     const points = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const storageKey = "jtw-calculator-financial-inputs";
+    const amountFields = ["equity", "withdrawals", "max-dollar-risk"];
     const mnqCentsPerTick = 50n;
     const nqEquivalents = 10n;
 
@@ -202,9 +208,10 @@
     function restoreInputs() {
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey));
-        for (const id of ["equity", "withdrawals"]) {
+        for (const id of amountFields) {
           if (typeof saved?.[id] === "string" && cents(saved[id]) !== null) $(id).value = saved[id];
         }
+        if (saved?.["risk-mode"] === "dollars") $("risk-mode").value = "dollars";
       } catch {
         storageError();
       }
@@ -212,7 +219,7 @@
 
     function saveInputs(event) {
       const input = event.target;
-      if (cents(input.value) === null && input.value !== "") return;
+      if (input.id !== "risk-mode" && cents(input.value) === null && input.value !== "") return;
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey)) || {};
         saved[input.id] = input.value;
@@ -228,38 +235,54 @@
     }
 
     function renderPosition(p) {
+      const useDollars = $("risk-mode").value === "dollars";
+      $("max-dollar-risk").disabled = !useDollars;
       const equity = cents($("equity").value);
       const withdrawals = cents($("withdrawals").value);
-      for (const [id, amount] of [["equity", equity], ["withdrawals", withdrawals]]) {
-        $(id).setAttribute("aria-invalid", String(amount === null && $(id).value.trim() !== ""));
+      const maxDollarRisk = cents($("max-dollar-risk").value);
+      for (const [id, amount] of [["equity", equity], ["withdrawals", withdrawals],
+        ["max-dollar-risk", maxDollarRisk]]) {
+        $(id).setAttribute("aria-invalid", String(!$(id).disabled && amount === null && $(id).value.trim() !== ""));
       }
       for (const id of ["available", "budget", "equivalents", "nq-count", "mnq-count", "actual-risk", "actual-percent", "profit"]) {
         display(id, "—");
       }
-      if (equity === null || withdrawals === null) {
+      const hasEquity = equity !== null && withdrawals !== null;
+      const overdrawn = hasEquity && withdrawals > equity;
+      const available = hasEquity && !overdrawn ? equity - withdrawals : null;
+      if (available !== null) display("available", money(available));
+      if (!useDollars && !hasEquity) {
         sizingStatus(!$("equity").value.trim() ? "Enter your trading account equity." :
           "Enter valid, nonnegative dollar amounts with at most two decimal places.");
         return;
       }
-      if (withdrawals > equity) {
+      if (!useDollars && overdrawn) {
         $("withdrawals").setAttribute("aria-invalid", "true");
         sizingStatus("Pending withdrawals exceed your account equity. Skip the trade.");
         display("available", money(0n));
         display("budget", money(0n));
         return;
       }
-      const available = equity - withdrawals;
-      const budgetNumerator = available * p.riskNumerator;
+      if (useDollars && maxDollarRisk === null) {
+        sizingStatus(!$("max-dollar-risk").value.trim() ? "Enter your max dollar risk." :
+          "Enter a valid, nonnegative dollar amount with at most two decimal places.");
+        return;
+      }
+      const denominator = useDollars ? 1n : p.riskDenominator;
+      const budgetNumerator = useDollars ? maxDollarRisk : available * p.riskNumerator;
       const riskPerMNQ = p.stopTicks * mnqCentsPerTick;
-      const equivalent = budgetNumerator / (p.riskDenominator * riskPerMNQ);
+      const equivalent = budgetNumerator / (denominator * riskPerMNQ);
       const actualRisk = equivalent * riskPerMNQ;
-      display("available", money(available));
-      display("budget", money((budgetNumerator + p.riskDenominator / 2n) / p.riskDenominator));
+      display("budget", money((budgetNumerator + denominator / 2n) / denominator));
       display("equivalents", number.format(equivalent));
       display("nq-count", number.format(equivalent / nqEquivalents));
       display("mnq-count", number.format(equivalent % nqEquivalents));
       display("actual-risk", money(actualRisk));
-      display("actual-percent", (available ? (Number(actualRisk) / Number(available) * 100).toFixed(3) : "0.000") + "%");
+      if (available > 0n) {
+        display("actual-percent", (Number(actualRisk) / Number(available) * 100).toFixed(3) + "%");
+      } else if (!useDollars) {
+        display("actual-percent", "0.000%");
+      }
       display("profit", money(equivalent * p.targetTicks * mnqCentsPerTick));
       sizingStatus(equivalent ? "" : "Skip the trade. Your risk budget cannot support one MNQ contract.");
     }
@@ -269,6 +292,8 @@
     $("clear").addEventListener("click", () => {
       $("equity").value = "";
       $("withdrawals").value = "0";
+      $("max-dollar-risk").value = "";
+      $("risk-mode").value = "percent";
       try {
         localStorage.removeItem(storageKey);
         display("storage", "Saved financial inputs cleared.");
@@ -284,6 +309,7 @@
       for (const id of ["date", "mnq", "nq"]) display(id, signal[id]);
       display("atr", points.format(Number(signal.atr)) + " points");
       display("risk", signal.risk + "%");
+      display("percent-option", "Signal risk (" + signal.risk + "%)");
       display("stop-ticks", number.format(signal.stopTicks));
       display("target-ticks", number.format(signal.targetTicks));
       display("stop-points", points.format(Number(signal.stop)) + " points");
@@ -292,7 +318,7 @@
       display("exit", timeLabel(signal.exit));
       $("test-warning").hidden = signal.test !== "true";
       $("past-warning").hidden = signal.date >= easternDate();
-      for (const id of ["equity", "withdrawals"]) {
+      for (const id of [...amountFields, "risk-mode"]) {
         $(id).disabled = false;
         $(id).addEventListener("input", event => {
           saveInputs(event);
